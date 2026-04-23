@@ -4,14 +4,20 @@ import {
   AnalyzeRequestSchema,
   AnalyzeResponseSchema,
   AnalysisResultSchema,
-  ParagraphTypeSchema,
-  EmotionTagSchema,
 } from '@/lib/api-schemas';
+import { getCachedAnalysis, setCachedAnalysis } from '@/lib/cache';
 
 const EMOTION_FALLBACK_REGEX = /[""]([^""]+)[""]/g;
 
 function fallbackParse(text: string) {
-  const results = [];
+  const results: Array<{
+    paragraph_id: string;
+    type: 'dialogue' | 'narration';
+    character_id?: string;
+    emotion: 'neutral';
+    confidence: number;
+    text: string;
+  }> = [];
   const lines = text.split('\n').filter((l) => l.trim());
 
   for (const line of lines) {
@@ -20,9 +26,9 @@ function fallbackParse(text: string) {
       for (const match of quotedMatches) {
         results.push({
           paragraph_id: uuidv4(),
-          type: 'dialogue' as const,
+          type: 'dialogue',
           character_id: undefined,
-          emotion: 'neutral' as const,
+          emotion: 'neutral',
           confidence: 0.5,
           text: match[1],
         });
@@ -30,9 +36,9 @@ function fallbackParse(text: string) {
     } else {
       results.push({
         paragraph_id: uuidv4(),
-        type: 'narration' as const,
+        type: 'narration',
         character_id: undefined,
-        emotion: 'neutral' as const,
+        emotion: 'neutral',
         confidence: 0.5,
         text: line,
       });
@@ -55,10 +61,26 @@ export async function POST(request: NextRequest) {
 
     const { content } = parsed.data;
 
+    const cached = await getCachedAnalysis(content);
+    if (cached) {
+      console.log('Using cached analysis');
+      const response = AnalyzeResponseSchema.parse({
+        paragraphs: cached.paragraphs,
+        cached: true,
+      });
+      return NextResponse.json(response);
+    }
+
     const llmUrl = process.env.LLM_BASE_URL || 'http://127.0.0.1:5001';
     const llmApiKey = process.env.LLM_API_KEY || '';
 
-    let analysisResult: any[] = [];
+    let analysisResult: Array<{
+      paragraph_id: string;
+      type: 'narration' | 'dialogue' | 'unknown_dialogue';
+      character_id?: string;
+      emotion: 'neutral' | 'happy' | 'sad' | 'angry' | 'tense';
+      confidence: number;
+    }> = [];
 
     try {
       const llmResponse = await fetch(`${llmUrl}/v1/chat/completions`, {
@@ -83,7 +105,7 @@ export async function POST(request: NextRequest) {
 
 仅返回 JSON 数组格式：
 [
-  {"paragraph_id": "uuid", "type": "narration|dialogue|unknown_dialogue", "character_id": "optional", "emotion": "neutral|happy|sad|angry|tense", "confidence": 0.0-1.0}
+  {"paragraph_id": "uuid", "type": "narration|dialogue|unknown_dialogue", "character_id": "optional", "emotion": "neutral|happy|sad|angry|tense", "confidence": 0.0-1.0, "text": "原文"}
 ]`,
             },
             {
@@ -101,12 +123,21 @@ export async function POST(request: NextRequest) {
         const llmContent = llmData.choices?.[0]?.message?.content;
 
         if (llmContent) {
-          const jsonMatch = llmContent.match(/\[[\s\S]*\]/);
+          const jsonMatch = llmContent.match(/\[[\s\S]*?\]/);
           if (jsonMatch) {
-            const parsed = JSON.parse(jsonMatch[0]);
-            const validated = z.array(AnalysisResultSchema).safeParse(parsed);
-            if (validated.success) {
-              analysisResult = validated.data;
+            try {
+              const parsedJson = JSON.parse(jsonMatch[0]);
+              if (Array.isArray(parsedJson)) {
+                const validated = AnalysisResultSchema.array().safeParse(parsedJson);
+                if (validated.success) {
+                  analysisResult = validated.data.map((item) => ({
+                    ...item,
+                    text: (item as any).text || '',
+                  }));
+                }
+              }
+            } catch (parseError) {
+              console.warn('JSON parse failed:', parseError);
             }
           }
         }
@@ -118,6 +149,8 @@ export async function POST(request: NextRequest) {
     if (analysisResult.length === 0) {
       analysisResult = fallbackParse(content);
     }
+
+    await setCachedAnalysis(content, analysisResult);
 
     const response = AnalyzeResponseSchema.parse({
       paragraphs: analysisResult,

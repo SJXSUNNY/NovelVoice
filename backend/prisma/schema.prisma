@@ -1,0 +1,80 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Chapter {
+  id        String   @id @default(uuid())
+  title     String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  paragraphs Paragraph[]
+  tasks     Task[]
+}
+
+model Paragraph {
+  id           String   @id @default(uuid())
+  chapterId    String
+  chapter      Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  text         String
+  order        Int
+  type         String   @default("unknown_dialogue")
+  characterId  String?
+  emotion      String   @default("neutral")
+  voiceId      String   @default("default")
+  speed        Float    @default(1.0)
+  pauseAfterMs Int      @default(0)
+  status       String   @default("pending")
+  audioAsset   AudioAsset?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  analysisCache AnalysisCache?
+}
+
+model Character {
+  id             String   @id @default(uuid())
+  name           String
+  voiceId        String   @default("default")
+  promptAudioPath String?
+  createdAt      DateTime @default(now())
+  paragraphs     Paragraph[]
+}
+
+model AudioAsset {
+  id           String   @id @default(uuid())
+  paragraphId  String   @unique
+  paragraph    Paragraph @relation(fields: [paragraphId], references: [id], onDelete: Cascade)
+  filePath     String
+  mimeType     String   @default("audio/wav")
+  durationMs   Int
+  createdAt    DateTime @default(now())
+}
+
+model AnalysisCache {
+  id           String   @id @default(uuid())
+  contentHash  String   @unique
+  analysisData String
+  paragraphId  String   @unique
+  paragraph    Paragraph @relation(fields: [paragraphId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@index([contentHash])
+}
+
+model Task {
+  id           String   @id @default(uuid())
+  chapterId    String
+  chapter      Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  status       String   @default("queued")
+  progress     Int      @default(0)
+  errorMessage String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
