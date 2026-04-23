@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.tiptap-editor {
+  @apply min-h-[500px] p-4 border rounded-lg;
+}
+
+.tiptap-editor:focus {
+  @apply outline-none ring-2 ring-blue-500;
+}
+
+.paragraph-highlight {
+  @apply px-1 py-0.5 rounded cursor-pointer transition-colors;
+}
+
+.paragraph-narration {
+  @apply bg-green-100 border-l-4 border-green-500;
+}
+
+.paragraph-dialogue {
+  @apply bg-blue-100 border-l-4 border-blue-500;
+}
+
+.paragraph-unknown {
+  @apply bg-yellow-100 border-l-4 border-yellow-500;
+}
